@@ -570,10 +570,24 @@ function titleScope(title) {
 
 const CURRENCY_NAMES = { "$": "USD", "US$": "USD", "USD": "USD", "€": "EUR", "EUR": "EUR", "£": "GBP", "GBP": "GBP" };
 
+// Boundaries are ASCII .!? + optional closers/whitespace/openers + an uppercase
+// letter (unless a dot ends a single-letter initial or the next token is USD,
+// US$, EUR or GBP), or always CJK 。！？．. An abbreviation list was rejected:
+// it dropped ordinary-text years. Digit/lowercase starts stay joined for
+// "Dec. 2030"/"approx. $5"; bare newlines and semicolons do not cut. Thus
+// "Plan B. In 2030" stays joined, while "vs. Europe" still cuts.
+const ESTIMATE_SENTENCE_END_RE = /[.!?](?<!\b[A-Za-z]\.)["'”’\)\]]*\s+(?!["'“‘\(\[]*(?:[Uu][Ss][Dd]\b|[Uu][Ss]\$(?!\w)|[Ee][Uu][Rr]\b|[Gg][Bb][Pp]\b))["'“‘\(\[]*(?=\p{Lu})|[。！？．]/gu;
+
 function estimateYear(text, start, end) {
-  const after = text.slice(end, end + 45).match(ESTIMATE_YEAR_RE);
+  let sentenceStart = 0;
+  let sentenceEnd = text.length;
+  for (const boundary of text.matchAll(ESTIMATE_SENTENCE_END_RE)) {
+    if (boundary.index < start) sentenceStart = boundary.index + boundary[0].length;
+    else if (boundary.index >= end) { sentenceEnd = boundary.index; break; }
+  }
+  const after = text.slice(end, Math.min(end + 45, sentenceEnd)).match(ESTIMATE_YEAR_RE);
   if (after) return after[1];
-  const before = [...text.slice(Math.max(0, start - 45), start).matchAll(ESTIMATE_YEARS_RE)];
+  const before = [...text.slice(Math.max(sentenceStart, start - 45), start).matchAll(ESTIMATE_YEARS_RE)];
   return before.length ? before[before.length - 1][1] : null;
 }
 
