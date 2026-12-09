@@ -144,14 +144,16 @@ def test_a_range_widened_for_few_runs_says_so_and_no_line_speaks_of_models(page)
     assert old_en == "about 5–18 min left"
 
 
-def test_a_run_slower_than_every_recent_one_is_told_so_not_counted_down(page):
+def test_a_run_slower_than_every_recent_one_is_told_so_with_the_later_steps(page):
     later = eta(60, 240, overdue=True)
     last = eta(0, 0, overdue=True)
     english, chinese, final, total = page(
         [EN, "etaSummary", [later, REVIEW]], [ZH, "etaSummary", [later, REVIEW]],
         [ZH, "etaSummary", [last, SCORING]], [ZH, "etaSummary", [{**later, "basis": "total"}, REVIEW]])
-    assert "cannot yet be estimated" in english and "(Scoring) took 1–4 min" in english
+    assert "cannot yet be estimated" in english and "steps after this one (Scoring) took 1–4 min in total" in english
+    assert "never more than the slowest of those runs would still need from now" in english
     assert "当前阶段剩余时间暂时无法估计" in chinese and "后续步骤（评分）合计用时 1–4 分钟" in chinese
+    assert "不超过其中最慢的一次运行从现在起还需要的时间" in chinese
     assert final == total == "当前阶段剩余时间暂时无法估计。"
 
 
@@ -169,24 +171,28 @@ def test_countdown_uses_this_runs_observed_budget_and_saved_checkpoints(page):
     assert "1:05" in cap_only["line"] and "暂未取得" in cap_only["line"]
 
 
-def test_the_limit_line_warns_when_the_slowest_estimate_runs_past_it(page):
+def test_the_limit_line_warns_when_the_middle_estimate_runs_past_it(page):
     """2026-11-27: writing and review alone took 20 to 25 minutes of a 30-minute limit, and the
-    page never said so. When the high end of the estimate needs more time than is left before
-    the limit, the limit's own line says it, from the first reading. The range is no longer any
+    page never said so. When the middle of the estimate needs more time than is left before
+    the limit, the limit's own line says it. The range is no longer any
     one model's, so neither is the warning, even beside a reply from before that change."""
     budget = {"state": "active", "hard_timeout_seconds": 1800, "remaining_seconds": 1788}
-    near = {"runtime_budget": budget, "eta": eta(1204, 2079)}
-    old = {"runtime_budget": budget, "eta": {**eta(1204, 2079), "model": "m", "same_model": True,
+    near = {"runtime_budget": budget, "eta": eta(1700, 2079)}
+    old = {"runtime_budget": budget, "eta": {**eta(1700, 2079), "model": "m", "same_model": True,
                                              "other_model_stages": []}}
-    inside = {"runtime_budget": budget, "eta": eta(600, 1700)}
-    (near_zh, near_en, old_zh, inside_zh, none_zh, stale_zh) = page(
+    inside = {"runtime_budget": budget, "eta": eta(600, 2000)}
+    (near_zh, near_en, old_zh, inside_zh, inside_later_zh, none_zh, stale_zh) = page(
         [ZH, "deadlineView", [near, 0]], [EN, "deadlineView", [near, 0]], [ZH, "deadlineView", [old, 0]],
-        [ZH, "deadlineView", [inside, 0]], [ZH, "deadlineView", [{"runtime_budget": budget}, 0]],
+        [ZH, "deadlineView", [inside, 0]], [ZH, "deadlineView", [inside, 600]],
+        [ZH, "deadlineView", [{"runtime_budget": budget}, 0]],
         [ZH, "deadlineView", [near, None]])
     assert near_zh["line"] == "本次运行时限 30:00 · 最多还可运行 29:48（分:秒） · 按以往的运行估计，可能接近 30 分钟时限"
     assert near_en["line"].endswith("· Going by past runs, this run may come close to the 30-minute limit")
     assert old_zh["line"] == near_zh["line"]
     assert "接近" not in inside_zh["line"]
+    # The estimate and observed budget came from one reading. The between-polls countdown is
+    # already below this midpoint, but must not make an inside reading become warned.
+    assert "接近" not in inside_later_zh["line"]
     assert "接近" not in none_zh["line"]
     # Without a current reading of the time left there is nothing to compare with.
     assert "接近" not in stale_zh["line"]
@@ -206,13 +212,15 @@ def test_the_tooltip_says_how_the_range_is_drawn_whatever_the_model(page):
         [ZH, "etaTitle", [eta(700, 1480)]], [EN, "etaTitle", [eta(700, 1480)]],
         [EN, "etaTitle", [eta(340, 1070, few=["scoring"])]],
         [ZH, "etaTitle", [{**eta(340, 1070, runs=10), **BY_MODEL}, "brand-new-model"]])
-    assert zh.startswith("按本站最近的运行估计，不分模型")
-    assert "包括后来失败或超时的运行" in zh and "共参考 6 次运行" in zh and "不是保证" in zh
+    assert zh.startswith("参考本站最近 6 次运行，不分模型")
+    assert "最近最快的用时到最近最慢的用时" in zh and "不是保证" in zh
     # Why a model change can still move the real time, said where the method is.
-    assert "用的模型不同，实际用时可能相差很多" in zh
-    assert en.startswith("Going by recent runs here, whatever model they ran on")
+    assert "换用其他模型，实际用时可能多得多或少得多" in zh
+    assert en.startswith("Going by 6 recent runs here, whatever model they used")
+    assert "fastest to the slowest recent times" in en and "both ends count down" in en
+    assert "slowest recent run would still need from this point" in en
     assert "fewer than three times" in few and "widened" in few
-    assert old.startswith("按本站最近的运行估计，不分模型") and "brand-new-model" not in old and "还没有完成过" not in old
+    assert old.startswith("参考本站最近 10 次运行，不分模型") and "brand-new-model" not in old and "还没有完成过" not in old
     assert page([EN, "etaTitle", [None]])[0] == ""
 
 

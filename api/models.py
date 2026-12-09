@@ -184,7 +184,7 @@ class PlanPreview(BaseModel):
         default=None, ge=1,
         description="The time limit a run started now on the same keys would be given: longer for a model "
                     "known to run only in thinking mode, which this preview's own request may just have "
-                    "shown. Beside run_eta, so the page can say when the range reaches it.")
+                    "shown. Beside run_eta, so the page can say when the middle of the range passes it.")
 
 
 class FeedbackRequest(BaseModel):
@@ -416,9 +416,14 @@ class RunEta(BaseModel):
         ge=0, description="The middle of the range below, for a client that shows one figure.",
     )
     low_seconds: int = Field(
-        ge=0, description="The rest of the current stage and every later one at their fastest recorded "
-                          "times, added up.")
-    high_seconds: int = Field(ge=0, description="The same at their slowest recorded times.")
+        ge=0, description="The fastest recorded times for the current and later stages, added up, "
+                          "less time already spent in the current stage. If the slowest comparable "
+                          "run would have less time left, that remaining time lowers both ends.")
+    high_seconds: int = Field(
+        ge=0, description="The slowest recorded times for the current and later stages, added up, less time "
+                          "already spent in the current stage, and no more than the slowest comparable run "
+                          "would still need from this point. Never below low_seconds."
+    )
     basis_runs: int = Field(description="Earlier runs whose stage times went into the range.")
     basis: Literal["stages"] = Field(
         description="`stages`: each stage's recorded times, from any run that finished that stage, "
@@ -427,8 +432,7 @@ class RunEta(BaseModel):
     overdue: bool = Field(
         default=False,
         description="This run has been in its current stage longer than its slowest recorded time (widened "
-                    "where it was seen fewer than three times); the range is then what the later stages "
-                    "alone took.")
+                    "where it was seen fewer than three times); the range then covers only later stages.")
     few_sample_stages: list[EtaStage] = Field(
         default_factory=list,
         description="Stages ahead with fewer than three recorded times, whose range is widened.")
